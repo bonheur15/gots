@@ -176,3 +176,36 @@ func TestSingleParameterArrowFunctions(t *testing.T) {
 		t.Fatalf("async arrow=%#v", second)
 	}
 }
+
+func TestLabelsDestructuringAndDecorators(t *testing.T) {
+	src := "@sealed class Model { value = 1; } outer: for (const {id, name} of records) { if (id) break outer; }"
+	program, diagnostics := Parse(source.New("advanced.ts", src), ParseOptions{Mode: ModeTypeScript})
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics=%v", diagnostics)
+	}
+	if len(program.Body) != 2 {
+		t.Fatalf("body=%d", len(program.Body))
+	}
+	if _, ok := program.Body[0].(*ast.DecoratedStatement); !ok {
+		t.Fatalf("decorated=%T", program.Body[0])
+	}
+	if _, ok := program.Body[1].(*ast.LabeledStatement); !ok {
+		t.Fatalf("label=%T", program.Body[1])
+	}
+	if issues := ast.Validate(program, len(src)); len(issues) != 0 {
+		t.Fatalf("invariants=%v", issues)
+	}
+}
+
+func TestUnknownLabelIsEarlyError(t *testing.T) {
+	_, diagnostics := Parse(source.New("label.js", "while (ok) { break missing; }"), ParseOptions{})
+	found := false
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Code == "GOTS2030" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("diagnostics=%v", diagnostics)
+	}
+}
