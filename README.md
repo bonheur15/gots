@@ -16,4 +16,7 @@ TypeScript-conformant runtime. Unsupported syntax is reported as a diagnostic;
 no claim of full compatibility is made until the conformance phases are
 implemented.
 
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the current implementation status,
+missing work, improvement backlog, and Phase 1 completion gates.
+
 Production code is restricted to the Go standard library and this module.
