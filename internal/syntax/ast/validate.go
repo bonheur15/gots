@@ -35,6 +35,8 @@ func Validate(program *Program, sourceLength int) []string {
 		switch n := e.(type) {
 		case *UnaryExpression:
 			expression(n.Argument)
+		case *TypeAssertionExpression:
+			expression(n.Expression)
 		case *BinaryExpression:
 			expression(n.Left)
 			expression(n.Right)
