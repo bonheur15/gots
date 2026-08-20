@@ -4,6 +4,7 @@ areas:
   - id: scanner-and-parser
     owner: internal/syntax/scanner,internal/syntax/parser
     status: partial
+    notes: runtime-relevant syntax is partial; official 6.0.3 corpus is not synchronized
   - id: runtime-type-erasure
     owner: internal/transform/typescript
     status: planned
