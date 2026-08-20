@@ -83,7 +83,15 @@ func Validate(program *Program, sourceLength int) []string {
 				statement(x)
 			}
 		case *VariableDeclaration:
+			expression(n.Pattern)
 			expression(n.Init)
+		case *LabeledStatement:
+			statement(n.Body)
+		case *DecoratedStatement:
+			for _, decorator := range n.Decorators {
+				expression(decorator)
+			}
+			statement(n.Declaration)
 		case *ExpressionStatement:
 			expression(n.Expression)
 		case *IfStatement:
