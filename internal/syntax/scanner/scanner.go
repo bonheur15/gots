@@ -330,15 +330,12 @@ func (s *Scanner) Next() token.Token {
 			s.offset++
 			kind = token.QuestionQuestion
 		}
-	case '&':
-		if s.offset < len(s.file.Text) && s.file.Text[s.offset] == '&' {
-			s.offset++
-			kind = token.AmpersandAmpersand
-		}
 	case '|':
 		if s.offset < len(s.file.Text) && s.file.Text[s.offset] == '|' {
 			s.offset++
 			kind = token.PipePipe
+		} else {
+			kind = token.Pipe
 		}
 	case '+':
 		kind = token.Plus
@@ -357,6 +354,13 @@ func (s *Scanner) Next() token.Token {
 		if s.offset+1 < len(s.file.Text) && s.file.Text[s.offset] == '.' && s.file.Text[s.offset+1] == '.' {
 			s.offset += 2
 			kind = token.Ellipsis
+		}
+	case '&':
+		if s.offset < len(s.file.Text) && s.file.Text[s.offset] == '&' {
+			s.offset++
+			kind = token.AmpersandAmpersand
+		} else {
+			kind = token.Ampersand
 		}
 	case ';':
 		kind = token.Semicolon
