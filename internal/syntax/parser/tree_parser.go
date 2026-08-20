@@ -33,6 +33,7 @@ type TreeParser struct {
 	options       ParseOptions
 	diagnostics   []ParseDiagnostic
 	loopDepth     int
+	breakDepth    int
 	functionDepth int
 }
 
@@ -128,7 +129,7 @@ func (p *TreeParser) statement() ast.Statement {
 		end := p.current.End
 		line, column := p.current.Line, p.current.Column
 		p.next()
-		if p.loopDepth == 0 {
+		if p.breakDepth == 0 {
 			p.diagnostics = append(p.diagnostics, ParseDiagnostic{Code: "GOTS2011", Message: "break is only valid inside a loop", Span: source.Span{Start: start, End: end}, Line: line, Column: column})
 		}
 		return &ast.BreakStatement{Range: source.Span{Start: start, End: end}}
@@ -211,6 +212,9 @@ func (p *TreeParser) variable() ast.Statement {
 			end = init.Span().End
 		}
 	}
+	if k == ast.VarConst && init == nil {
+		p.diagnostics = append(p.diagnostics, ParseDiagnostic{Code: "GOTS2029", Message: "const declaration requires an initializer", Span: source.Span{Start: start, End: end}, Line: p.current.Line, Column: p.current.Column})
+	}
 	return &ast.VariableDeclaration{Range: source.Span{Start: start, End: end}, Kind: k, Name: name, Type: typ, Init: init}
 }
 func (p *TreeParser) ifStatement() ast.Statement {
@@ -239,8 +243,10 @@ func (p *TreeParser) whileStatement() ast.Statement {
 	test := p.expression()
 	p.expect(token.RParen, "expected ')' ")
 	p.loopDepth++
+	p.breakDepth++
 	body := p.statement()
 	p.loopDepth--
+	p.breakDepth--
 	end := p.current.Offset
 	if body != nil {
 		end = body.Span().End
@@ -252,8 +258,10 @@ func (p *TreeParser) doWhileStatement() ast.Statement {
 	start := p.current.Offset
 	p.next()
 	p.loopDepth++
+	p.breakDepth++
 	body := p.statement()
 	p.loopDepth--
+	p.breakDepth--
 	if p.current.Kind != token.While {
 		p.diag("GOTS2018", "expected while after do body")
 		return &ast.DoWhileStatement{Range: source.Span{Start: start, End: p.current.Offset}, Body: body}
@@ -294,8 +302,10 @@ func (p *TreeParser) forStatement() ast.Statement {
 		right := p.expression()
 		p.expect(token.RParen, "expected ')' after for-in/of")
 		p.loopDepth++
+		p.breakDepth++
 		body := p.statement()
 		p.loopDepth--
+		p.breakDepth--
 		end := p.current.Offset
 		if body != nil {
 			end = body.Span().End
@@ -314,8 +324,10 @@ func (p *TreeParser) forStatement() ast.Statement {
 	}
 	p.expect(token.RParen, "expected ')' after for clauses")
 	p.loopDepth++
+	p.breakDepth++
 	body := p.statement()
 	p.loopDepth--
+	p.breakDepth--
 	end := p.current.Offset
 	if body != nil {
 		end = body.Span().End
@@ -330,6 +342,7 @@ func (p *TreeParser) switchStatement() ast.Statement {
 	discriminant := p.expression()
 	p.expect(token.RParen, "expected ')' after switch expression")
 	p.expect(token.LBrace, "expected '{' after switch")
+	p.breakDepth++
 	cases := []ast.SwitchCase{}
 	for p.current.Kind != token.RBrace && p.current.Kind != token.EOF {
 		caseStart := p.current.Offset
@@ -357,6 +370,7 @@ func (p *TreeParser) switchStatement() ast.Statement {
 	}
 	end := p.current.End
 	p.expect(token.RBrace, "expected '}' after switch")
+	p.breakDepth--
 	return &ast.SwitchStatement{Range: source.Span{Start: start, End: end}, Discriminant: discriminant, Cases: cases}
 }
 
@@ -461,11 +475,14 @@ func (p *TreeParser) functionDeclaration() ast.Statement {
 		return nil
 	}
 	oldLoopDepth := p.loopDepth
+	oldBreakDepth := p.breakDepth
 	p.loopDepth = 0
+	p.breakDepth = 0
 	p.functionDepth++
 	body, _ := p.block().(*ast.Block)
 	p.functionDepth--
 	p.loopDepth = oldLoopDepth
+	p.breakDepth = oldBreakDepth
 	end := p.current.Offset
 	if body != nil {
 		end = body.Span().End
