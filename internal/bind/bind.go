@@ -164,11 +164,15 @@ func (r *Result) expression(scope *Scope, e ast.Expression) {
 			}
 		}
 	case *ast.AssignmentExpression:
-		if sym := r.resolve(scope, n.Name); sym != nil {
-			if sym.Const {
-				r.error("GOTS2102", "cannot assign to const "+n.Name, n.Range)
+		if n.Name != "" {
+			if sym := r.resolve(scope, n.Name); sym != nil {
+				if sym.Const {
+					r.error("GOTS2102", "cannot assign to const "+n.Name, n.Range)
+				}
+				sym.References++
 			}
-			sym.References++
+		} else if n.Target != nil {
+			r.expression(scope, n.Target)
 		}
 		r.expression(scope, n.Value)
 	case *ast.BinaryExpression:
@@ -183,6 +187,35 @@ func (r *Result) expression(scope *Scope, e ast.Expression) {
 		}
 	case *ast.MemberExpression:
 		r.expression(scope, n.Object)
+		if n.Computed != nil {
+			r.expression(scope, n.Computed)
+		}
+	case *ast.ArrayExpression:
+		for _, element := range n.Elements {
+			r.expression(scope, element)
+		}
+	case *ast.ObjectExpression:
+		for _, property := range n.Properties {
+			r.expression(scope, property.Value)
+		}
+	case *ast.ConditionalExpression:
+		r.expression(scope, n.Test)
+		r.expression(scope, n.Consequent)
+		r.expression(scope, n.Alternate)
+	case *ast.UpdateExpression:
+		r.expression(scope, n.Argument)
+	case *ast.NewExpression:
+		r.expression(scope, n.Callee)
+		for _, argument := range n.Arguments {
+			r.expression(scope, argument)
+		}
+	case *ast.ArrowFunctionExpression:
+		functionScope := &Scope{Parent: scope, Node: n, Symbols: map[string]*Symbol{}}
+		scope.Children = append(scope.Children, functionScope)
+		for _, parameter := range n.Parameters {
+			r.declare(functionScope, parameter.Name, ParameterSymbol, false, parameter.Range)
+		}
+		r.expression(functionScope, n.Body)
 	}
 }
 func owner(scope *Scope, sym *Symbol) *Scope {
