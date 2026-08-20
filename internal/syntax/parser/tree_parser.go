@@ -125,6 +125,10 @@ func (p *TreeParser) statement() ast.Statement {
 	case token.LBrace:
 		return p.block()
 	case token.Let, token.Const, token.Var:
+		if p.current.Kind == token.Const && p.peek().Kind == token.Enum {
+			p.next()
+			return p.enumDeclaration(true)
+		}
 		return p.variable()
 	case token.If:
 		return p.ifStatement()
@@ -211,6 +215,12 @@ func (p *TreeParser) statement() ast.Statement {
 			return nil
 		}
 		start := p.current.Offset
+		if p.current.Kind == token.Enum {
+			return p.enumDeclaration(false)
+		}
+		if p.current.Kind == token.Namespace {
+			return p.namespaceDeclaration()
+		}
 		p.next()
 		name := ""
 		if p.current.Kind == token.Identifier {
@@ -739,6 +749,68 @@ func (p *TreeParser) throwStatement() ast.Statement {
 	}
 	return &ast.ThrowStatement{Range: source.Span{Start: start, End: end}, Argument: argument}
 }
+
+func (p *TreeParser) enumDeclaration(constant bool) ast.Statement {
+	start := p.current.Offset
+	if p.current.Kind == token.Enum {
+		p.next()
+	}
+	if p.current.Kind != token.Identifier {
+		p.diag("GOTS2035", "expected enum name")
+		return nil
+	}
+	name := p.current.Text
+	p.next()
+	p.expect(token.LBrace, "expected '{' in enum declaration")
+	members := []ast.EnumMember{}
+	for p.current.Kind != token.RBrace && p.current.Kind != token.EOF {
+		if p.current.Kind != token.Identifier && p.current.Kind != token.String {
+			p.diag("GOTS2036", "expected enum member name")
+			break
+		}
+		member := ast.EnumMember{Range: source.Span{Start: p.current.Offset, End: p.current.End}, Name: p.current.Text}
+		p.next()
+		if p.accept(token.Equal) {
+			member.Value = p.assignment()
+			if member.Value != nil {
+				member.Range.End = member.Value.Span().End
+			}
+		}
+		members = append(members, member)
+		if !p.accept(token.Comma) {
+			break
+		}
+	}
+	end := p.current.End
+	p.expect(token.RBrace, "expected '}' after enum declaration")
+	return &ast.EnumDeclaration{Range: source.Span{Start: start, End: end}, Name: name, Const: constant, Members: members}
+}
+
+func (p *TreeParser) namespaceDeclaration() ast.Statement {
+	start := p.current.Offset
+	p.next()
+	if p.current.Kind != token.Identifier {
+		p.diag("GOTS2037", "expected namespace name")
+		return nil
+	}
+	name := p.current.Text
+	p.next()
+	if p.current.Kind != token.LBrace {
+		p.diag("GOTS2038", "expected namespace body")
+		return nil
+	}
+	body, _ := p.block().(*ast.Block)
+	end := p.current.Offset
+	if body != nil {
+		end = body.Span().End
+	}
+	var statements []ast.Statement
+	if body != nil {
+		statements = body.Body
+	}
+	return &ast.NamespaceDeclaration{Range: source.Span{Start: start, End: end}, Name: name, Body: statements}
+}
+
 func (p *TreeParser) skipTypeDeclaration() {
 	depth := 0
 	brace := false
