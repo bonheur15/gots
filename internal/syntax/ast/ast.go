@@ -240,9 +240,10 @@ func (*BinaryExpression) expressionNode()     {}
 func (n *BinaryExpression) Span() source.Span { return n.Range }
 
 type AssignmentExpression struct {
-	Range source.Span
-	Name  string
-	Value Expression
+	Range  source.Span
+	Name   string
+	Target Expression
+	Value  Expression
 }
 
 func (*AssignmentExpression) expressionNode()     {}
@@ -261,10 +262,79 @@ type MemberExpression struct {
 	Range    source.Span
 	Object   Expression
 	Property string
+	Computed Expression
 }
 
 func (*MemberExpression) expressionNode()     {}
 func (n *MemberExpression) Span() source.Span { return n.Range }
+
+type ArrayExpression struct {
+	Range    source.Span
+	Elements []Expression
+}
+
+func (*ArrayExpression) expressionNode()     {}
+func (n *ArrayExpression) Span() source.Span { return n.Range }
+
+type ObjectProperty struct {
+	Range     source.Span
+	Key       string
+	Value     Expression
+	Shorthand bool
+}
+
+type ObjectExpression struct {
+	Range      source.Span
+	Properties []ObjectProperty
+}
+
+func (*ObjectExpression) expressionNode()     {}
+func (n *ObjectExpression) Span() source.Span { return n.Range }
+
+type ConditionalExpression struct {
+	Range                       source.Span
+	Test, Consequent, Alternate Expression
+}
+
+func (*ConditionalExpression) expressionNode()     {}
+func (n *ConditionalExpression) Span() source.Span { return n.Range }
+
+type UpdateExpression struct {
+	Range    source.Span
+	Operator string
+	Argument Expression
+	Prefix   bool
+}
+
+func (*UpdateExpression) expressionNode()     {}
+func (n *UpdateExpression) Span() source.Span { return n.Range }
+
+type NewExpression struct {
+	Range     source.Span
+	Callee    Expression
+	Arguments []Expression
+}
+
+func (*NewExpression) expressionNode()     {}
+func (n *NewExpression) Span() source.Span { return n.Range }
+
+type ThisExpression struct {
+	Range source.Span
+	Super bool
+}
+
+func (*ThisExpression) expressionNode()     {}
+func (n *ThisExpression) Span() source.Span { return n.Range }
+
+type ArrowFunctionExpression struct {
+	Range      source.Span
+	Parameters []Parameter
+	Body       Expression
+	Async      bool
+}
+
+func (*ArrowFunctionExpression) expressionNode()     {}
+func (n *ArrowFunctionExpression) Span() source.Span { return n.Range }
 
 type JSXElement struct {
 	Range       source.Span
