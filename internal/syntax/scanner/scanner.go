@@ -323,6 +323,10 @@ func (s *Scanner) Next() token.Token {
 		kind = token.LBrace
 	case '}':
 		kind = token.RBrace
+	case '[':
+		kind = token.LBracket
+	case ']':
+		kind = token.RBracket
 	case ',':
 		kind = token.Comma
 	}
