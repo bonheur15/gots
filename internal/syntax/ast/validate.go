@@ -39,6 +39,7 @@ func Validate(program *Program, sourceLength int) []string {
 			expression(n.Left)
 			expression(n.Right)
 		case *AssignmentExpression:
+			expression(n.Target)
 			expression(n.Value)
 		case *CallExpression:
 			expression(n.Callee)
@@ -47,6 +48,28 @@ func Validate(program *Program, sourceLength int) []string {
 			}
 		case *MemberExpression:
 			expression(n.Object)
+			expression(n.Computed)
+		case *ArrayExpression:
+			for _, element := range n.Elements {
+				expression(element)
+			}
+		case *ObjectExpression:
+			for _, property := range n.Properties {
+				expression(property.Value)
+			}
+		case *ConditionalExpression:
+			expression(n.Test)
+			expression(n.Consequent)
+			expression(n.Alternate)
+		case *UpdateExpression:
+			expression(n.Argument)
+		case *NewExpression:
+			expression(n.Callee)
+			for _, argument := range n.Arguments {
+				expression(argument)
+			}
+		case *ArrowFunctionExpression:
+			expression(n.Body)
 		}
 	}
 	statement = func(s Statement) {
