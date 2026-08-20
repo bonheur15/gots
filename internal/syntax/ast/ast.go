@@ -210,6 +210,30 @@ type TypeDeclaration struct {
 func (*TypeDeclaration) statementNode()      {}
 func (n *TypeDeclaration) Span() source.Span { return n.Range }
 
+type EnumMember struct {
+	Range source.Span
+	Name  string
+	Value Expression
+}
+type EnumDeclaration struct {
+	Range   source.Span
+	Name    string
+	Const   bool
+	Members []EnumMember
+}
+
+func (*EnumDeclaration) statementNode()      {}
+func (n *EnumDeclaration) Span() source.Span { return n.Range }
+
+type NamespaceDeclaration struct {
+	Range source.Span
+	Name  string
+	Body  []Statement
+}
+
+func (*NamespaceDeclaration) statementNode()      {}
+func (n *NamespaceDeclaration) Span() source.Span { return n.Range }
+
 type ModuleDeclaration struct {
 	Range   source.Span
 	Export  bool
