@@ -256,6 +256,16 @@ type UnaryExpression struct {
 func (*UnaryExpression) expressionNode()     {}
 func (n *UnaryExpression) Span() source.Span { return n.Range }
 
+type TypeAssertionExpression struct {
+	Range      source.Span
+	Expression Expression
+	Type       string
+	NonNull    bool
+}
+
+func (*TypeAssertionExpression) expressionNode()     {}
+func (n *TypeAssertionExpression) Span() source.Span { return n.Range }
+
 type BinaryExpression struct {
 	Range       source.Span
 	Operator    string
@@ -366,6 +376,7 @@ type JSXElement struct {
 	Range       source.Span
 	Tag         string
 	SelfClosing bool
+	Children    []Expression
 }
 
 func (*JSXElement) expressionNode()     {}
