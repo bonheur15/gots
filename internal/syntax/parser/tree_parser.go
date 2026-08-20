@@ -624,10 +624,14 @@ func (p *TreeParser) skipTypeDeclaration() {
 
 func (p *TreeParser) expression() ast.Expression { return p.assignment() }
 func (p *TreeParser) assignment() ast.Expression {
-	left := p.logical()
+	left := p.conditional()
 	if p.accept(token.Equal) {
-		id, ok := left.(*ast.Identifier)
-		if !ok {
+		name := ""
+		switch target := left.(type) {
+		case *ast.Identifier:
+			name = target.Name
+		case *ast.MemberExpression:
+		default:
 			p.diag("GOTS2005", "invalid assignment target")
 			return left
 		}
@@ -636,9 +640,26 @@ func (p *TreeParser) assignment() ast.Expression {
 		if right != nil {
 			end = right.Span().End
 		}
-		return &ast.AssignmentExpression{Range: source.Span{Start: left.Span().Start, End: end}, Name: id.Name, Value: right}
+		return &ast.AssignmentExpression{Range: source.Span{Start: left.Span().Start, End: end}, Name: name, Target: left, Value: right}
 	}
 	return left
+}
+
+func (p *TreeParser) conditional() ast.Expression {
+	test := p.logical()
+	if test == nil || !p.accept(token.Question) {
+		return test
+	}
+	consequent := p.assignment()
+	p.expect(token.Colon, "expected ':' in conditional expression")
+	alternate := p.assignment()
+	end := test.Span().End
+	if alternate != nil {
+		end = alternate.Span().End
+	} else if consequent != nil {
+		end = consequent.Span().End
+	}
+	return &ast.ConditionalExpression{Range: source.Span{Start: test.Span().Start, End: end}, Test: test, Consequent: consequent, Alternate: alternate}
 }
 func (p *TreeParser) equality() ast.Expression {
 	left := p.relational()
@@ -726,7 +747,7 @@ func (p *TreeParser) term() ast.Expression {
 	return left
 }
 func (p *TreeParser) unary() ast.Expression {
-	if p.current.Kind == token.Minus || p.current.Kind == token.Bang {
+	if p.current.Kind == token.Minus || p.current.Kind == token.Bang || p.current.Kind == token.Typeof || p.current.Kind == token.Void || p.current.Kind == token.Delete || p.current.Kind == token.Await || p.current.Kind == token.Yield {
 		k := p.current
 		p.next()
 		arg := p.unary()
@@ -735,12 +756,89 @@ func (p *TreeParser) unary() ast.Expression {
 		}
 		return &ast.UnaryExpression{Range: source.Span{Start: k.Offset, End: arg.Span().End}, Operator: k.Text, Argument: arg}
 	}
+	if p.current.Kind == token.PlusPlus || p.current.Kind == token.MinusMinus {
+		k := p.current
+		p.next()
+		argument := p.unary()
+		if argument == nil {
+			return nil
+		}
+		return &ast.UpdateExpression{Range: source.Span{Start: k.Offset, End: argument.Span().End}, Operator: k.Text, Argument: argument, Prefix: true}
+	}
 	return p.primary()
 }
 func (p *TreeParser) primary() ast.Expression {
 	t := p.current
 	var out ast.Expression
 	switch t.Kind {
+	case token.LBracket:
+		start := t.Offset
+		p.next()
+		elements := []ast.Expression{}
+		for p.current.Kind != token.RBracket && p.current.Kind != token.EOF {
+			if p.accept(token.Comma) {
+				elements = append(elements, nil)
+				continue
+			}
+			element := p.assignment()
+			if element != nil {
+				elements = append(elements, element)
+			}
+			if !p.accept(token.Comma) {
+				break
+			}
+		}
+		end := p.current.End
+		p.expect(token.RBracket, "expected ']' after array literal")
+		out = &ast.ArrayExpression{Range: source.Span{Start: start, End: end}, Elements: elements}
+	case token.LBrace:
+		start := t.Offset
+		p.next()
+		properties := []ast.ObjectProperty{}
+		for p.current.Kind != token.RBrace && p.current.Kind != token.EOF {
+			keyToken := p.current
+			if keyToken.Kind != token.Identifier && keyToken.Kind != token.String && keyToken.Kind != token.Number {
+				p.diag("GOTS2027", "expected object property name")
+				break
+			}
+			p.next()
+			var value ast.Expression
+			shorthand := false
+			if p.accept(token.Colon) {
+				value = p.assignment()
+			} else {
+				shorthand = true
+				value = &ast.Identifier{Range: source.Span{Start: keyToken.Offset, End: keyToken.End}, Name: keyToken.Text}
+			}
+			end := keyToken.End
+			if value != nil {
+				end = value.Span().End
+			}
+			properties = append(properties, ast.ObjectProperty{Range: source.Span{Start: keyToken.Offset, End: end}, Key: keyToken.Text, Value: value, Shorthand: shorthand})
+			if !p.accept(token.Comma) {
+				break
+			}
+		}
+		end := p.current.End
+		p.expect(token.RBrace, "expected '}' after object literal")
+		out = &ast.ObjectExpression{Range: source.Span{Start: start, End: end}, Properties: properties}
+	case token.This, token.Super:
+		out = &ast.ThisExpression{Range: source.Span{Start: t.Offset, End: t.End}, Super: t.Kind == token.Super}
+		p.next()
+	case token.New:
+		start := t.Offset
+		p.next()
+		callee := p.primary()
+		if callee == nil {
+			return nil
+		}
+		end := callee.Span().End
+		args := []ast.Expression{}
+		if call, ok := callee.(*ast.CallExpression); ok {
+			args = call.Arguments
+			callee = call.Callee
+		}
+		out = &ast.NewExpression{Range: source.Span{Start: start, End: end}, Callee: callee, Arguments: args}
 	case token.Less:
 		if p.options.Mode != ModeTSX {
 			p.diag("GOTS2008", "JSX syntax requires TSX source mode")
@@ -773,6 +871,32 @@ func (p *TreeParser) primary() ast.Expression {
 	case token.Identifier:
 		out = &ast.Identifier{Range: source.Span{Start: t.Offset, End: t.End}, Name: t.Text}
 		p.next()
+		if p.accept(token.Arrow) {
+			body := p.assignment()
+			end := t.End
+			if body != nil {
+				end = body.Span().End
+			}
+			out = &ast.ArrowFunctionExpression{Range: source.Span{Start: t.Offset, End: end}, Parameters: []ast.Parameter{{Range: source.Span{Start: t.Offset, End: t.End}, Name: t.Text}}, Body: body}
+		}
+	case token.Async:
+		start := t.Offset
+		p.next()
+		if p.current.Kind != token.Identifier {
+			p.diag("GOTS2028", "expected async arrow parameter")
+			return nil
+		}
+		parameter := p.current
+		p.next()
+		if !p.expect(token.Arrow, "expected '=>' after async parameter") {
+			return nil
+		}
+		body := p.assignment()
+		end := parameter.End
+		if body != nil {
+			end = body.Span().End
+		}
+		out = &ast.ArrowFunctionExpression{Range: source.Span{Start: start, End: end}, Parameters: []ast.Parameter{{Range: source.Span{Start: parameter.Offset, End: parameter.End}, Name: parameter.Text}}, Body: body, Async: true}
 	case token.LParen:
 		p.next()
 		out = p.expression()
@@ -784,7 +908,7 @@ func (p *TreeParser) primary() ast.Expression {
 	if out == nil {
 		return nil
 	}
-	for p.current.Kind == token.LParen || p.current.Kind == token.Dot {
+	for p.current.Kind == token.LParen || p.current.Kind == token.Dot || p.current.Kind == token.LBracket {
 		if p.accept(token.Dot) {
 			if p.current.Kind != token.Identifier {
 				p.diag("GOTS2007", "expected property name")
@@ -794,6 +918,13 @@ func (p *TreeParser) primary() ast.Expression {
 			end := p.current.End
 			p.next()
 			out = &ast.MemberExpression{Range: source.Span{Start: out.Span().Start, End: end}, Object: out, Property: property}
+			continue
+		}
+		if p.accept(token.LBracket) {
+			computed := p.expression()
+			end := p.current.End
+			p.expect(token.RBracket, "expected ']' after computed property")
+			out = &ast.MemberExpression{Range: source.Span{Start: out.Span().Start, End: end}, Object: out, Computed: computed}
 			continue
 		}
 		start := out.Span().Start
@@ -812,6 +943,11 @@ func (p *TreeParser) primary() ast.Expression {
 		end := p.current.End
 		p.expect(token.RParen, "expected ')' ")
 		out = &ast.CallExpression{Range: source.Span{Start: start, End: end}, Callee: out, Arguments: args}
+	}
+	if p.current.Kind == token.PlusPlus || p.current.Kind == token.MinusMinus {
+		operator := p.current
+		p.next()
+		out = &ast.UpdateExpression{Range: source.Span{Start: out.Span().Start, End: operator.End}, Operator: operator.Text, Argument: out}
 	}
 	return out
 }
