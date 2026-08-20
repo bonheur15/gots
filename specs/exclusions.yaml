@@ -1,0 +1,11 @@
+version: 1
+exclusions:
+  - id: ecma-402-intl
+    reason: separate internationalization standard and locale-data subsystem
+    status: v1-excluded
+  - id: node-commonjs
+    reason: host profile explicitly targets ESM and import maps
+    status: v1-excluded
+  - id: typescript-checker
+    reason: v1 executes runtime syntax without recreating the full tsc checker
+    status: v1-excluded
