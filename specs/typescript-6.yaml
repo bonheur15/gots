@@ -1,0 +1,24 @@
+version: typescript-6.0.3
+status: foundation
+areas:
+  - id: scanner-and-parser
+    owner: internal/syntax/scanner,internal/syntax/parser
+    status: partial
+  - id: runtime-type-erasure
+    owner: internal/transform/typescript
+    status: planned
+  - id: enums-and-namespaces
+    owner: internal/transform/typescript,internal/bind
+    status: planned
+  - id: decorators-and-metadata
+    owner: internal/transform/typescript
+    status: planned
+  - id: jsx-and-tsx
+    owner: internal/transform/typescript
+    status: planned
+  - id: module-resolution
+    owner: internal/modules,internal/config
+    status: planned
+  - id: static-type-checking
+    owner: null
+    status: excluded
