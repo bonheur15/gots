@@ -3,10 +3,11 @@ status: foundation
 areas:
   - id: source-text
     owner: internal/source,internal/syntax/scanner
-    status: planned
+    status: partial
   - id: grammar-and-early-errors
     owner: internal/syntax/parser,internal/bind
     status: partial
+    notes: see docs/ROADMAP.md; full grammar-parameter and early-error coverage remains open
   - id: values-and-abstract-operations
     owner: internal/runtime/value,internal/runtime/abstractops
     status: planned
