@@ -94,6 +94,14 @@ func Validate(program *Program, sourceLength int) []string {
 				expression(decorator)
 			}
 			statement(n.Declaration)
+		case *EnumDeclaration:
+			for _, member := range n.Members {
+				expression(member.Value)
+			}
+		case *NamespaceDeclaration:
+			for _, child := range n.Body {
+				statement(child)
+			}
 		case *ExpressionStatement:
 			expression(n.Expression)
 		case *IfStatement:
