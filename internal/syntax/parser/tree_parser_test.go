@@ -246,6 +246,23 @@ func TestAsyncGeneratorAndReturnTypes(t *testing.T) {
 	}
 }
 
+func TestEnumsAndNamespaces(t *testing.T) {
+	src := "enum Color { Red, Green = 2 } const enum Flags { Read = 1, Write = 2 } namespace Model { let id: number = 1; }"
+	program, diagnostics := Parse(source.New("enum.ts", src), ParseOptions{Mode: ModeTypeScript})
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics=%v", diagnostics)
+	}
+	if _, ok := program.Body[0].(*ast.EnumDeclaration); !ok {
+		t.Fatalf("enum=%T", program.Body[0])
+	}
+	if e, ok := program.Body[1].(*ast.EnumDeclaration); !ok || !e.Const {
+		t.Fatalf("const enum=%#v", program.Body[1])
+	}
+	if n, ok := program.Body[2].(*ast.NamespaceDeclaration); !ok || len(n.Body) != 1 {
+		t.Fatalf("namespace=%#v", program.Body[2])
+	}
+}
+
 func TestUnknownLabelIsEarlyError(t *testing.T) {
 	_, diagnostics := Parse(source.New("label.js", "while (ok) { break missing; }"), ParseOptions{})
 	found := false
