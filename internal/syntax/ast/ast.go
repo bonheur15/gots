@@ -39,6 +39,7 @@ type VariableDeclaration struct {
 	Range      source.Span
 	Kind       VariableKind
 	Name, Type string
+	Pattern    Expression
 	Init       Expression
 }
 
@@ -135,12 +136,18 @@ type TryStatement struct {
 func (*TryStatement) statementNode()      {}
 func (n *TryStatement) Span() source.Span { return n.Range }
 
-type BreakStatement struct{ Range source.Span }
+type BreakStatement struct {
+	Range source.Span
+	Label string
+}
 
 func (*BreakStatement) statementNode()      {}
 func (n *BreakStatement) Span() source.Span { return n.Range }
 
-type ContinueStatement struct{ Range source.Span }
+type ContinueStatement struct {
+	Range source.Span
+	Label string
+}
 
 func (*ContinueStatement) statementNode()      {}
 func (n *ContinueStatement) Span() source.Span { return n.Range }
@@ -149,6 +156,24 @@ type EmptyStatement struct{ Range source.Span }
 
 func (*EmptyStatement) statementNode()      {}
 func (n *EmptyStatement) Span() source.Span { return n.Range }
+
+type LabeledStatement struct {
+	Range source.Span
+	Label string
+	Body  Statement
+}
+
+func (*LabeledStatement) statementNode()      {}
+func (n *LabeledStatement) Span() source.Span { return n.Range }
+
+type DecoratedStatement struct {
+	Range       source.Span
+	Decorators  []Expression
+	Declaration Statement
+}
+
+func (*DecoratedStatement) statementNode()      {}
+func (n *DecoratedStatement) Span() source.Span { return n.Range }
 
 type Parameter struct {
 	Range source.Span
@@ -210,6 +235,7 @@ const (
 	StringLiteral
 	BooleanLiteral
 	NullLiteral
+	RegexLiteral
 )
 
 type Literal struct {
