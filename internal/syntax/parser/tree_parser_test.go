@@ -197,6 +197,55 @@ func TestLabelsDestructuringAndDecorators(t *testing.T) {
 	}
 }
 
+func TestParenthesizedArrowAndJSXChildren(t *testing.T) {
+	src := "const add = (a: number, b) => a + b; const view = <Panel><Child />text</Panel>; const fragment = <>hello<Child /></>;"
+	program, diagnostics := Parse(source.New("tsx.tsx", src), ParseOptions{Mode: ModeTSX})
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics=%v", diagnostics)
+	}
+	if _, ok := program.Body[0].(*ast.VariableDeclaration).Init.(*ast.ArrowFunctionExpression); !ok {
+		t.Fatalf("arrow=%T", program.Body[0].(*ast.VariableDeclaration).Init)
+	}
+	jsx := program.Body[1].(*ast.VariableDeclaration).Init.(*ast.JSXElement)
+	if jsx.SelfClosing || len(jsx.Children) != 2 {
+		t.Fatalf("jsx=%#v", jsx)
+	}
+	fragment := program.Body[2].(*ast.VariableDeclaration).Init.(*ast.JSXElement)
+	if fragment.Tag != "" || len(fragment.Children) != 2 {
+		t.Fatalf("fragment=%#v", fragment)
+	}
+}
+
+func TestTypeAssertionsAndCompositeTypes(t *testing.T) {
+	src := "let value: string | number[] = input as string satisfies string; let sure = value!;"
+	program, diagnostics := Parse(source.New("types.ts", src), ParseOptions{Mode: ModeTypeScript})
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics=%v", diagnostics)
+	}
+	if program.Body[0].(*ast.VariableDeclaration).Type != "string|number[]" {
+		t.Fatalf("type=%q", program.Body[0].(*ast.VariableDeclaration).Type)
+	}
+	if _, ok := program.Body[0].(*ast.VariableDeclaration).Init.(*ast.TypeAssertionExpression); !ok {
+		t.Fatalf("assertion=%T", program.Body[0].(*ast.VariableDeclaration).Init)
+	}
+}
+
+func TestAsyncGeneratorAndReturnTypes(t *testing.T) {
+	src := "async function load(path: string): Promise<string> { return path; } function* values(): Iterable<number> { yield* source; }"
+	program, diagnostics := Parse(source.New("async.ts", src), ParseOptions{Mode: ModeTypeScript})
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics=%v", diagnostics)
+	}
+	load := program.Body[0].(*ast.FunctionDeclaration)
+	if !load.Async || load.Generator {
+		t.Fatalf("load=%#v", load)
+	}
+	values := program.Body[1].(*ast.FunctionDeclaration)
+	if values.Async || !values.Generator {
+		t.Fatalf("values=%#v", values)
+	}
+}
+
 func TestUnknownLabelIsEarlyError(t *testing.T) {
 	_, diagnostics := Parse(source.New("label.js", "while (ok) { break missing; }"), ParseOptions{})
 	found := false
