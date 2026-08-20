@@ -95,6 +95,8 @@ const (
 	Backtick
 	LBracket
 	RBracket
+	At
+	Regex
 )
 
 type Token struct {
