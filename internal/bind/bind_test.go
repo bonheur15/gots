@@ -37,3 +37,16 @@ func TestFunctionParametersAndCapturedBindings(t *testing.T) {
 		t.Fatalf("function scope=%#v", r.Global.Children)
 	}
 }
+
+func TestDestructuringBindings(t *testing.T) {
+	p, diagnostics := parser.Parse(source.New("pattern.ts", "const {id, name} = user; let [first, second] = values;"), parser.ParseOptions{Mode: parser.ModeTypeScript})
+	if len(diagnostics) != 0 {
+		t.Fatalf("parse diagnostics=%v", diagnostics)
+	}
+	r := Analyze(p)
+	for _, name := range []string{"id", "name", "first", "second"} {
+		if r.Global.Symbols[name] == nil {
+			t.Fatalf("missing binding %s", name)
+		}
+	}
+}
