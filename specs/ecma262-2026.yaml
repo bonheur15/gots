@@ -1,0 +1,39 @@
+version: ecma-262-2026
+status: foundation
+areas:
+  - id: source-text
+    owner: internal/source,internal/syntax/scanner
+    status: planned
+  - id: grammar-and-early-errors
+    owner: internal/syntax/parser,internal/bind
+    status: partial
+  - id: values-and-abstract-operations
+    owner: internal/runtime/value,internal/runtime/abstractops
+    status: planned
+  - id: objects-and-properties
+    owner: internal/runtime/object
+    status: planned
+  - id: execution-contexts-and-realms
+    owner: internal/runtime/realm,internal/runtime/environment
+    status: planned
+  - id: functions-classes-generators
+    owner: internal/runtime,internal/vm
+    status: planned
+  - id: promises-and-jobs
+    owner: internal/runtime/jobs
+    status: planned
+  - id: scripts-and-modules
+    owner: internal/modules
+    status: planned
+  - id: standard-builtins
+    owner: internal/builtins
+    status: planned
+  - id: regexp-and-unicode
+    owner: internal/regexp,internal/unicode
+    status: planned
+  - id: buffers-typed-arrays-atomics
+    owner: internal/runtime
+    status: planned
+  - id: annex-b
+    owner: internal/builtins,internal/syntax
+    status: planned
