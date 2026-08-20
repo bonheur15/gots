@@ -214,6 +214,8 @@ func (r *Result) expression(scope *Scope, e ast.Expression) {
 		r.expression(scope, n.Right)
 	case *ast.UnaryExpression:
 		r.expression(scope, n.Argument)
+	case *ast.TypeAssertionExpression:
+		r.expression(scope, n.Expression)
 	case *ast.CallExpression:
 		r.expression(scope, n.Callee)
 		for _, a := range n.Arguments {
