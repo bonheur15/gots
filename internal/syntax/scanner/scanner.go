@@ -11,9 +11,19 @@ import (
 type Scanner struct {
 	file   source.File
 	offset int
+	last   token.Kind
 }
 
-func New(file source.File) *Scanner { return &Scanner{file: file} }
+func New(file source.File) *Scanner               { return &Scanner{file: file} }
+func (s *Scanner) emit(t token.Token) token.Token { s.last = t.Kind; return t }
+func (s *Scanner) canStartRegex() bool {
+	switch s.last {
+	case token.EOF, token.Equal, token.LParen, token.LBrace, token.LBracket, token.Comma, token.Colon, token.Semicolon, token.Return, token.Throw, token.Case, token.Question, token.Arrow:
+		return true
+	default:
+		return s.last == 0
+	}
+}
 func (s *Scanner) Next() token.Token {
 	for s.offset < len(s.file.Text) {
 		if s.offset == 0 && len(s.file.Text) >= 2 && s.file.Text[0:2] == "#!" {
@@ -49,9 +59,44 @@ func (s *Scanner) Next() token.Token {
 	start := s.offset
 	line, col := s.file.Position(start)
 	if start >= len(s.file.Text) {
-		return token.Token{Kind: token.EOF, Offset: start, End: start, Line: line, Column: col}
+		return s.emit(token.Token{Kind: token.EOF, Offset: start, End: start, Line: line, Column: col})
 	}
 	c := s.file.Text[s.offset]
+	if c == '/' && s.canStartRegex() {
+		s.offset++
+		inClass, escaped := false, false
+		for s.offset < len(s.file.Text) {
+			ch := s.file.Text[s.offset]
+			s.offset++
+			if escaped {
+				escaped = false
+				continue
+			}
+			if ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == '[' {
+				inClass = true
+				continue
+			}
+			if ch == ']' {
+				inClass = false
+				continue
+			}
+			if ch == '/' && !inClass {
+				for s.offset < len(s.file.Text) {
+					r := s.file.Text[s.offset]
+					if !(unicode.IsLetter(rune(r)) || unicode.IsDigit(rune(r))) {
+						break
+					}
+					s.offset++
+				}
+				return s.emit(token.Token{Kind: token.Regex, Text: s.file.Text[start:s.offset], Offset: start, End: s.offset, Line: line, Column: col})
+			}
+		}
+		return s.emit(token.Token{Kind: token.Regex, Text: s.file.Text[start:s.offset], Offset: start, End: s.offset, Line: line, Column: col})
+	}
 	if c >= '0' && c <= '9' {
 		if c == '0' && s.offset+1 < len(s.file.Text) {
 			switch s.file.Text[s.offset+1] {
@@ -63,7 +108,7 @@ func (s *Scanner) Next() token.Token {
 				if s.offset < len(s.file.Text) && s.file.Text[s.offset] == 'n' {
 					s.offset++
 				}
-				return token.Token{Kind: token.Number, Text: s.file.Text[start:s.offset], Offset: start, End: s.offset, Line: line, Column: col}
+				return s.emit(token.Token{Kind: token.Number, Text: s.file.Text[start:s.offset], Offset: start, End: s.offset, Line: line, Column: col})
 			}
 		}
 		for s.offset < len(s.file.Text) && ((s.file.Text[s.offset] >= '0' && s.file.Text[s.offset] <= '9') || s.file.Text[s.offset] == '_' || s.file.Text[s.offset] == '.') {
@@ -81,7 +126,7 @@ func (s *Scanner) Next() token.Token {
 		if s.offset < len(s.file.Text) && s.file.Text[s.offset] == 'n' {
 			s.offset++
 		}
-		return token.Token{Kind: token.Number, Text: s.file.Text[start:s.offset], Offset: start, End: s.offset, Line: line, Column: col}
+		return s.emit(token.Token{Kind: token.Number, Text: s.file.Text[start:s.offset], Offset: start, End: s.offset, Line: line, Column: col})
 	}
 	if c == '\'' || c == '"' || c == '`' {
 		quote := c
@@ -110,7 +155,7 @@ func (s *Scanner) Next() token.Token {
 				raw = v
 			}
 		}
-		return token.Token{Kind: token.String, Text: raw, Offset: start, End: s.offset, Line: line, Column: col}
+		return s.emit(token.Token{Kind: token.String, Text: raw, Offset: start, End: s.offset, Line: line, Column: col})
 	}
 	r, _ := utf8.DecodeRuneInString(s.file.Text[start:])
 	if unicode.IsLetter(r) || unicode.Is(unicode.Mn, r) || c == '_' || c == '$' {
@@ -233,7 +278,7 @@ func (s *Scanner) Next() token.Token {
 		case "implements":
 			k = token.Implements
 		}
-		return token.Token{Kind: k, Text: text, Offset: start, End: s.offset, Line: line, Column: col}
+		return s.emit(token.Token{Kind: k, Text: text, Offset: start, End: s.offset, Line: line, Column: col})
 	}
 	s.offset++
 	kind := token.EOF
@@ -327,8 +372,10 @@ func (s *Scanner) Next() token.Token {
 		kind = token.LBracket
 	case ']':
 		kind = token.RBracket
+	case '@':
+		kind = token.At
 	case ',':
 		kind = token.Comma
 	}
-	return token.Token{Kind: kind, Text: s.file.Text[start:s.offset], Offset: start, End: s.offset, Line: line, Column: col}
+	return s.emit(token.Token{Kind: kind, Text: s.file.Text[start:s.offset], Offset: start, End: s.offset, Line: line, Column: col})
 }
