@@ -6,6 +6,7 @@ import (
 	"gots/internal/syntax/ast"
 	"gots/internal/syntax/scanner"
 	"gots/internal/syntax/token"
+	"strings"
 )
 
 type SourceMode uint8
@@ -139,6 +140,21 @@ func (p *TreeParser) statement() ast.Statement {
 		return p.tryStatement()
 	case token.Function:
 		return p.functionDeclaration()
+	case token.Async:
+		if p.peek().Kind == token.Function {
+			p.next()
+			declaration := p.functionDeclaration()
+			if fn, ok := declaration.(*ast.FunctionDeclaration); ok {
+				fn.Async = true
+			}
+			return declaration
+		}
+		start := p.current.Offset
+		expr := p.expression()
+		if expr == nil {
+			return nil
+		}
+		return &ast.ExpressionStatement{Range: source.Span{Start: start, End: expr.Span().End}, Expression: expr}
 	case token.Class:
 		return p.classDeclaration()
 	case token.Import:
@@ -266,11 +282,9 @@ func (p *TreeParser) variable() ast.Statement {
 	p.next()
 	typ := ""
 	if p.accept(token.Colon) {
-		if p.current.Kind != token.Identifier {
+		typ = p.parseTypeText()
+		if typ == "" {
 			p.diag("GOTS2004", "expected TypeScript type")
-		} else {
-			typ = p.current.Text
-			p.next()
 		}
 	}
 	var init ast.Expression
@@ -540,12 +554,11 @@ func (p *TreeParser) functionDeclaration() ast.Statement {
 		p.accept(token.Question)
 		paramType := ""
 		if p.accept(token.Colon) {
-			if p.current.Kind != token.Identifier {
+			paramType = p.parseTypeText()
+			if paramType == "" {
 				p.diag("GOTS2015", "expected parameter type")
 			} else {
-				paramType = p.current.Text
-				paramEnd = p.current.End
-				p.next()
+				paramEnd = p.current.Offset
 			}
 		}
 		// Default values are runtime expressions; parse them so spans and
@@ -562,6 +575,11 @@ func (p *TreeParser) functionDeclaration() ast.Statement {
 		}
 	}
 	p.expect(token.RParen, "expected ')' after parameters")
+	if p.accept(token.Colon) {
+		if p.parseTypeText() == "" {
+			p.diag("GOTS2034", "expected function return type")
+		}
+	}
 	if p.current.Kind != token.LBrace {
 		p.diag("GOTS2016", "expected function body")
 		return nil
@@ -583,6 +601,19 @@ func (p *TreeParser) functionDeclaration() ast.Statement {
 		end = body.Span().End
 	}
 	return &ast.FunctionDeclaration{Range: source.Span{Start: start, End: end}, Name: name, Parameters: params, Body: body, Generator: generator}
+}
+
+func (p *TreeParser) parseTypeText() string {
+	var b strings.Builder
+	for p.current.Kind != token.EOF {
+		switch p.current.Kind {
+		case token.Equal, token.Comma, token.RParen, token.Semicolon, token.LBrace, token.RBrace, token.Arrow:
+			return b.String()
+		}
+		b.WriteString(p.current.Text)
+		p.next()
+	}
+	return b.String()
 }
 
 func (p *TreeParser) classDeclaration() ast.Statement {
@@ -862,6 +893,9 @@ func (p *TreeParser) unary() ast.Expression {
 	if p.current.Kind == token.Minus || p.current.Kind == token.Bang || p.current.Kind == token.Typeof || p.current.Kind == token.Void || p.current.Kind == token.Delete || p.current.Kind == token.Await || p.current.Kind == token.Yield {
 		k := p.current
 		p.next()
+		if k.Kind == token.Yield && p.accept(token.Star) {
+			k.Text = "yield*"
+		}
 		arg := p.unary()
 		if arg == nil {
 			return nil
@@ -958,16 +992,50 @@ func (p *TreeParser) primary() ast.Expression {
 		}
 		start := t.Offset
 		p.next()
-		if p.current.Kind != token.Identifier {
+		tag := ""
+		if p.current.Kind == token.Identifier {
+			tag = p.current.Text
+			p.next()
+		} else if p.current.Kind != token.Greater {
 			p.diag("GOTS2009", "expected JSX tag name")
 			return nil
 		}
-		tag := p.current.Text
-		p.next()
 		selfClosing := p.accept(token.Slash)
 		end := p.current.End
 		p.expect(token.Greater, "expected '>'")
-		out = &ast.JSXElement{Range: source.Span{Start: start, End: end}, Tag: tag, SelfClosing: selfClosing}
+		children := []ast.Expression{}
+		if !selfClosing {
+			for p.current.Kind != token.EOF {
+				if p.current.Kind == token.Less && p.peek().Kind == token.Slash {
+					p.next()
+					p.next()
+					if tag != "" && p.current.Kind == token.Identifier {
+						p.next()
+					}
+					end = p.current.End
+					p.expect(token.Greater, "expected '>' after JSX closing tag")
+					break
+				}
+				if p.current.Kind == token.Less {
+					if child := p.primary(); child != nil {
+						children = append(children, child)
+					}
+					continue
+				}
+				if p.current.Kind == token.String {
+					children = append(children, &ast.Literal{Range: source.Span{Start: p.current.Offset, End: p.current.End}, Kind: ast.StringLiteral, Raw: p.current.Text})
+					p.next()
+					continue
+				}
+				if p.current.Kind == token.Identifier {
+					children = append(children, &ast.Identifier{Range: source.Span{Start: p.current.Offset, End: p.current.End}, Name: p.current.Text})
+					p.next()
+					continue
+				}
+				p.diag("GOTS2033", "unexpected token in JSX children")
+			}
+		}
+		out = &ast.JSXElement{Range: source.Span{Start: start, End: end}, Tag: tag, SelfClosing: selfClosing, Children: children}
 	case token.Number:
 		out = &ast.Literal{Range: source.Span{Start: t.Offset, End: t.End}, Kind: ast.NumberLiteral, Raw: t.Text}
 		p.next()
@@ -1018,19 +1086,29 @@ func (p *TreeParser) primary() ast.Expression {
 		if p.current.Kind == token.Identifier && (p.peek().Kind == token.Comma || p.peek().Kind == token.RParen || p.peek().Kind == token.Colon || p.peek().Kind == token.Question) {
 			params := []ast.Parameter{}
 			for {
-				if p.current.Kind != token.Identifier { break }
+				if p.current.Kind != token.Identifier {
+					break
+				}
 				param := ast.Parameter{Range: source.Span{Start: p.current.Offset, End: p.current.End}, Name: p.current.Text}
 				p.next()
 				p.accept(token.Question)
-				if p.accept(token.Colon) && p.current.Kind == token.Identifier { param.Type = p.current.Text; param.Range.End = p.current.End; p.next() }
+				if p.accept(token.Colon) && p.current.Kind == token.Identifier {
+					param.Type = p.current.Text
+					param.Range.End = p.current.End
+					p.next()
+				}
 				params = append(params, param)
-				if !p.accept(token.Comma) { break }
+				if !p.accept(token.Comma) {
+					break
+				}
 			}
 			p.expect(token.RParen, "expected ')' after arrow parameters")
 			if p.accept(token.Arrow) {
 				body := p.assignment()
 				end := p.current.Offset
-				if body != nil { end = body.Span().End }
+				if body != nil {
+					end = body.Span().End
+				}
 				out = &ast.ArrowFunctionExpression{Range: source.Span{Start: parenStart, End: end}, Parameters: params, Body: body}
 			} else if len(params) == 1 {
 				out = &ast.Identifier{Range: params[0].Range, Name: params[0].Name}
@@ -1084,6 +1162,17 @@ func (p *TreeParser) primary() ast.Expression {
 		end := p.current.End
 		p.expect(token.RParen, "expected ')' ")
 		out = &ast.CallExpression{Range: source.Span{Start: start, End: end}, Callee: out, Arguments: args}
+	}
+	for p.options.Mode != ModeJavaScript && (p.current.Kind == token.As || p.current.Kind == token.Satisfies) {
+		start := out.Span().Start
+		p.next()
+		typ := p.parseTypeText()
+		out = &ast.TypeAssertionExpression{Range: source.Span{Start: start, End: p.current.Offset}, Expression: out, Type: typ}
+	}
+	if p.options.Mode != ModeJavaScript && p.current.Kind == token.Bang {
+		end := p.current.End
+		p.next()
+		out = &ast.TypeAssertionExpression{Range: source.Span{Start: out.Span().Start, End: end}, Expression: out, NonNull: true}
 	}
 	if p.current.Kind == token.PlusPlus || p.current.Kind == token.MinusMinus {
 		operator := p.current
