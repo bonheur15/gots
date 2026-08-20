@@ -93,6 +93,8 @@ const (
 	Arrow
 	Ellipsis
 	Backtick
+	LBracket
+	RBracket
 )
 
 type Token struct {
