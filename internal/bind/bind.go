@@ -159,6 +159,20 @@ func (r *Result) statement(scope *Scope, s ast.Statement) {
 		r.declare(scope, n.Name, VariableSymbol, false, n.Range)
 	case *ast.TypeDeclaration:
 		r.declare(scope, n.Name, TypeSymbol, false, n.Range)
+	case *ast.EnumDeclaration:
+		r.declare(scope, n.Name, VariableSymbol, false, n.Range)
+		for _, member := range n.Members {
+			if member.Value != nil {
+				r.expression(scope, member.Value)
+			}
+		}
+	case *ast.NamespaceDeclaration:
+		r.declare(scope, n.Name, VariableSymbol, false, n.Range)
+		child := &Scope{Parent: scope, Node: n, Symbols: map[string]*Symbol{}}
+		scope.Children = append(scope.Children, child)
+		for _, childStatement := range n.Body {
+			r.statement(child, childStatement)
+		}
 	}
 }
 
