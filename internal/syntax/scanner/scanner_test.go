@@ -46,3 +46,23 @@ func TestScannerHashbangAndTemplate(t *testing.T) {
 		t.Fatalf("template=%#v", got)
 	}
 }
+
+func TestScannerDistinguishesRegexFromDivision(t *testing.T) {
+	s := New(source.New("regex.js", "const pattern = /a+/u; const quotient = value / 2;"))
+	seenRegex, seenDivision := false, false
+	for {
+		t := s.Next()
+		if t.Kind == token.Regex {
+			seenRegex = true
+		}
+		if t.Kind == token.Slash {
+			seenDivision = true
+		}
+		if t.Kind == token.EOF {
+			break
+		}
+	}
+	if !seenRegex || !seenDivision {
+		t.Fatalf("regex=%v division=%v", seenRegex, seenDivision)
+	}
+}
