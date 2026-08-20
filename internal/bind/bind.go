@@ -63,9 +63,24 @@ func (r *Result) statement(scope *Scope, s ast.Statement) {
 			r.statement(child, x)
 		}
 	case *ast.VariableDeclaration:
-		r.declare(scope, n.Name, VariableSymbol, n.Kind == ast.VarConst, n.Range)
+		if n.Pattern != nil {
+			r.pattern(scope, n.Pattern, n.Kind == ast.VarConst, n.Range)
+		} else {
+			r.declare(scope, n.Name, VariableSymbol, n.Kind == ast.VarConst, n.Range)
+		}
 		if n.Init != nil {
 			r.expression(scope, n.Init)
+		}
+	case *ast.LabeledStatement:
+		if n.Body != nil {
+			r.statement(scope, n.Body)
+		}
+	case *ast.DecoratedStatement:
+		for _, decorator := range n.Decorators {
+			r.expression(scope, decorator)
+		}
+		if n.Declaration != nil {
+			r.statement(scope, n.Declaration)
 		}
 	case *ast.ExpressionStatement:
 		r.expression(scope, n.Expression)
@@ -144,6 +159,25 @@ func (r *Result) statement(scope *Scope, s ast.Statement) {
 		r.declare(scope, n.Name, VariableSymbol, false, n.Range)
 	case *ast.TypeDeclaration:
 		r.declare(scope, n.Name, TypeSymbol, false, n.Range)
+	}
+}
+
+func (r *Result) pattern(scope *Scope, pattern ast.Expression, constant bool, span source.Span) {
+	switch n := pattern.(type) {
+	case *ast.Identifier:
+		r.declare(scope, n.Name, VariableSymbol, constant, span)
+	case *ast.ArrayExpression:
+		for _, element := range n.Elements {
+			if element != nil {
+				r.pattern(scope, element, constant, span)
+			}
+		}
+	case *ast.ObjectExpression:
+		for _, property := range n.Properties {
+			if property.Value != nil {
+				r.pattern(scope, property.Value, constant, span)
+			}
+		}
 	}
 }
 func (r *Result) resolve(scope *Scope, name string) *Symbol {
