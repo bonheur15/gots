@@ -134,3 +134,45 @@ func TestModuleDeclarations(t *testing.T) {
 		t.Fatalf("import=%#v", program.Body[0])
 	}
 }
+
+func TestModernExpressionForms(t *testing.T) {
+	src := "const value = condition ? new Box({name, items: [1,,2]}) : source[index]++;"
+	program, diagnostics := Parse(source.New("expressions.js", src), ParseOptions{})
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics=%v", diagnostics)
+	}
+	if issues := ast.Validate(program, len(src)); len(issues) != 0 {
+		t.Fatalf("invariants=%v", issues)
+	}
+	decl := program.Body[0].(*ast.VariableDeclaration)
+	if _, ok := decl.Init.(*ast.ConditionalExpression); !ok {
+		t.Fatalf("init=%T", decl.Init)
+	}
+}
+
+func TestKeywordUnaryExpressions(t *testing.T) {
+	src := "let result = typeof value || delete object[key] || void 0;"
+	program, diagnostics := Parse(source.New("unary.js", src), ParseOptions{})
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics=%v", diagnostics)
+	}
+	if issues := ast.Validate(program, len(src)); len(issues) != 0 {
+		t.Fatalf("invariants=%v", issues)
+	}
+}
+
+func TestSingleParameterArrowFunctions(t *testing.T) {
+	src := "const map = value => value + outer; const load = async path => path;"
+	program, diagnostics := Parse(source.New("arrows.js", src), ParseOptions{})
+	if len(diagnostics) != 0 {
+		t.Fatalf("diagnostics=%v", diagnostics)
+	}
+	first := program.Body[0].(*ast.VariableDeclaration).Init
+	if arrow, ok := first.(*ast.ArrowFunctionExpression); !ok || arrow.Async {
+		t.Fatalf("arrow=%#v", first)
+	}
+	second := program.Body[1].(*ast.VariableDeclaration).Init
+	if arrow, ok := second.(*ast.ArrowFunctionExpression); !ok || !arrow.Async {
+		t.Fatalf("async arrow=%#v", second)
+	}
+}
