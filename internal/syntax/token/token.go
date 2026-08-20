@@ -97,6 +97,8 @@ const (
 	RBracket
 	At
 	Regex
+	Pipe
+	Ampersand
 )
 
 type Token struct {
