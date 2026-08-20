@@ -31,10 +31,12 @@ type TreeParser struct {
 	scan          *scanner.Scanner
 	current       token.Token
 	options       ParseOptions
+	lookahead     *token.Token
 	diagnostics   []ParseDiagnostic
 	loopDepth     int
 	breakDepth    int
 	functionDepth int
+	labels        []string
 }
 
 func Parse(file source.File, options ParseOptions) (*ast.Program, []ParseDiagnostic) {
@@ -43,7 +45,21 @@ func Parse(file source.File, options ParseOptions) (*ast.Program, []ParseDiagnos
 	program := p.parseProgram()
 	return program, p.diagnostics
 }
-func (p *TreeParser) next() { p.current = p.scan.Next() }
+func (p *TreeParser) next() {
+	if p.lookahead != nil {
+		p.current = *p.lookahead
+		p.lookahead = nil
+		return
+	}
+	p.current = p.scan.Next()
+}
+func (p *TreeParser) peek() token.Token {
+	if p.lookahead == nil {
+		t := p.scan.Next()
+		p.lookahead = &t
+	}
+	return *p.lookahead
+}
 func (p *TreeParser) span(start int) source.Span {
 	return source.Span{Start: start, End: p.current.End}
 }
@@ -87,6 +103,19 @@ func (p *TreeParser) parseProgram() *ast.Program {
 	return &ast.Program{Range: source.Span{Start: start, End: len(p.file.Text)}, Body: body, Module: p.options.Module}
 }
 func (p *TreeParser) statement() ast.Statement {
+	if p.current.Kind == token.Identifier && p.peek().Kind == token.Colon {
+		start, label := p.current.Offset, p.current.Text
+		p.next()
+		p.next()
+		p.labels = append(p.labels, label)
+		body := p.statement()
+		p.labels = p.labels[:len(p.labels)-1]
+		end := p.current.Offset
+		if body != nil {
+			end = body.Span().End
+		}
+		return &ast.LabeledStatement{Range: source.Span{Start: start, End: end}, Label: label, Body: body}
+	}
 	switch p.current.Kind {
 	case token.Semicolon:
 		start := p.current.Offset
@@ -116,6 +145,8 @@ func (p *TreeParser) statement() ast.Statement {
 		return p.moduleDeclaration(false)
 	case token.Export:
 		return p.moduleDeclaration(true)
+	case token.At:
+		return p.decoratedStatement()
 	case token.Return:
 		if p.functionDepth == 0 {
 			t := p.current
@@ -129,19 +160,35 @@ func (p *TreeParser) statement() ast.Statement {
 		end := p.current.End
 		line, column := p.current.Line, p.current.Column
 		p.next()
+		label := ""
+		if p.current.Kind == token.Identifier {
+			label = p.current.Text
+			p.next()
+		}
+		if label != "" && !p.hasLabel(label) {
+			p.diagnostics = append(p.diagnostics, ParseDiagnostic{Code: "GOTS2030", Message: "unknown break label " + label, Span: source.Span{Start: start, End: p.current.Offset}, Line: line, Column: column})
+		}
 		if p.breakDepth == 0 {
 			p.diagnostics = append(p.diagnostics, ParseDiagnostic{Code: "GOTS2011", Message: "break is only valid inside a loop", Span: source.Span{Start: start, End: end}, Line: line, Column: column})
 		}
-		return &ast.BreakStatement{Range: source.Span{Start: start, End: end}}
+		return &ast.BreakStatement{Range: source.Span{Start: start, End: end}, Label: label}
 	case token.Continue:
 		start := p.current.Offset
 		end := p.current.End
 		line, column := p.current.Line, p.current.Column
 		p.next()
+		label := ""
+		if p.current.Kind == token.Identifier {
+			label = p.current.Text
+			p.next()
+		}
+		if label != "" && !p.hasLabel(label) {
+			p.diagnostics = append(p.diagnostics, ParseDiagnostic{Code: "GOTS2031", Message: "unknown continue label " + label, Span: source.Span{Start: start, End: p.current.Offset}, Line: line, Column: column})
+		}
 		if p.loopDepth == 0 {
 			p.diagnostics = append(p.diagnostics, ParseDiagnostic{Code: "GOTS2012", Message: "continue is only valid inside a loop", Span: source.Span{Start: start, End: end}, Line: line, Column: column})
 		}
-		return &ast.ContinueStatement{Range: source.Span{Start: start, End: end}}
+		return &ast.ContinueStatement{Range: source.Span{Start: start, End: end}, Label: label}
 	case token.Interface, token.Type, token.Enum, token.Namespace, token.Declare:
 		if p.options.Mode == ModeJavaScript {
 			p.diag("GOTS2002", "TypeScript declaration requires TypeScript source mode")
@@ -164,6 +211,15 @@ func (p *TreeParser) statement() ast.Statement {
 		}
 		return &ast.ExpressionStatement{Range: source.Span{Start: start, End: expr.Span().End}, Expression: expr}
 	}
+}
+
+func (p *TreeParser) hasLabel(label string) bool {
+	for i := len(p.labels) - 1; i >= 0; i-- {
+		if p.labels[i] == label {
+			return true
+		}
+	}
+	return false
 }
 func (p *TreeParser) block() ast.Statement {
 	start := p.current.Offset
@@ -189,9 +245,21 @@ func (p *TreeParser) variable() ast.Statement {
 		k = ast.VarVar
 	}
 	p.next()
-	if p.current.Kind != token.Identifier {
+	if p.current.Kind != token.Identifier && p.current.Kind != token.LBrace && p.current.Kind != token.LBracket {
 		p.diag("GOTS2003", "expected variable name")
 		return nil
+	}
+	if p.current.Kind == token.LBrace || p.current.Kind == token.LBracket {
+		pattern := p.pattern()
+		end := pattern.Span().End
+		var init ast.Expression
+		if p.accept(token.Equal) {
+			init = p.expression()
+			if init != nil {
+				end = init.Span().End
+			}
+		}
+		return &ast.VariableDeclaration{Range: source.Span{Start: start, End: end}, Kind: k, Pattern: pattern, Init: init}
 	}
 	name := p.current.Text
 	end := p.current.End
@@ -216,6 +284,30 @@ func (p *TreeParser) variable() ast.Statement {
 		p.diagnostics = append(p.diagnostics, ParseDiagnostic{Code: "GOTS2029", Message: "const declaration requires an initializer", Span: source.Span{Start: start, End: end}, Line: p.current.Line, Column: p.current.Column})
 	}
 	return &ast.VariableDeclaration{Range: source.Span{Start: start, End: end}, Kind: k, Name: name, Type: typ, Init: init}
+}
+
+func (p *TreeParser) pattern() ast.Expression {
+	if p.current.Kind != token.LBrace && p.current.Kind != token.LBracket {
+		return nil
+	}
+	return p.primary()
+}
+
+func (p *TreeParser) decoratedStatement() ast.Statement {
+	start := p.current.Offset
+	decorators := []ast.Expression{}
+	for p.accept(token.At) {
+		decorator := p.expression()
+		if decorator != nil {
+			decorators = append(decorators, decorator)
+		}
+	}
+	declaration := p.statement()
+	end := p.current.Offset
+	if declaration != nil {
+		end = declaration.Span().End
+	}
+	return &ast.DecoratedStatement{Range: source.Span{Start: start, End: end}, Decorators: decorators, Declaration: declaration}
 }
 func (p *TreeParser) ifStatement() ast.Statement {
 	start := p.current.Offset
@@ -476,13 +568,16 @@ func (p *TreeParser) functionDeclaration() ast.Statement {
 	}
 	oldLoopDepth := p.loopDepth
 	oldBreakDepth := p.breakDepth
+	oldLabels := p.labels
 	p.loopDepth = 0
 	p.breakDepth = 0
+	p.labels = nil
 	p.functionDepth++
 	body, _ := p.block().(*ast.Block)
 	p.functionDepth--
 	p.loopDepth = oldLoopDepth
 	p.breakDepth = oldBreakDepth
+	p.labels = oldLabels
 	end := p.current.Offset
 	if body != nil {
 		end = body.Span().End
@@ -879,6 +974,9 @@ func (p *TreeParser) primary() ast.Expression {
 	case token.String:
 		out = &ast.Literal{Range: source.Span{Start: t.Offset, End: t.End}, Kind: ast.StringLiteral, Raw: t.Text}
 		p.next()
+	case token.Regex:
+		out = &ast.Literal{Range: source.Span{Start: t.Offset, End: t.End}, Kind: ast.RegexLiteral, Raw: t.Text}
+		p.next()
 	case token.True, token.False:
 		out = &ast.Literal{Range: source.Span{Start: t.Offset, End: t.End}, Kind: ast.BooleanLiteral, Raw: t.Text}
 		p.next()
@@ -915,9 +1013,35 @@ func (p *TreeParser) primary() ast.Expression {
 		}
 		out = &ast.ArrowFunctionExpression{Range: source.Span{Start: start, End: end}, Parameters: []ast.Parameter{{Range: source.Span{Start: parameter.Offset, End: parameter.End}, Name: parameter.Text}}, Body: body, Async: true}
 	case token.LParen:
+		parenStart := t.Offset
 		p.next()
-		out = p.expression()
-		p.expect(token.RParen, "expected ')' ")
+		if p.current.Kind == token.Identifier && (p.peek().Kind == token.Comma || p.peek().Kind == token.RParen || p.peek().Kind == token.Colon || p.peek().Kind == token.Question) {
+			params := []ast.Parameter{}
+			for {
+				if p.current.Kind != token.Identifier { break }
+				param := ast.Parameter{Range: source.Span{Start: p.current.Offset, End: p.current.End}, Name: p.current.Text}
+				p.next()
+				p.accept(token.Question)
+				if p.accept(token.Colon) && p.current.Kind == token.Identifier { param.Type = p.current.Text; param.Range.End = p.current.End; p.next() }
+				params = append(params, param)
+				if !p.accept(token.Comma) { break }
+			}
+			p.expect(token.RParen, "expected ')' after arrow parameters")
+			if p.accept(token.Arrow) {
+				body := p.assignment()
+				end := p.current.Offset
+				if body != nil { end = body.Span().End }
+				out = &ast.ArrowFunctionExpression{Range: source.Span{Start: parenStart, End: end}, Parameters: params, Body: body}
+			} else if len(params) == 1 {
+				out = &ast.Identifier{Range: params[0].Range, Name: params[0].Name}
+			} else {
+				p.diagnostics = append(p.diagnostics, ParseDiagnostic{Code: "GOTS2032", Message: "parenthesized comma expression requires an arrow", Span: source.Span{Start: parenStart, End: p.current.Offset}, Line: p.current.Line, Column: p.current.Column})
+				return nil
+			}
+		} else {
+			out = p.expression()
+			p.expect(token.RParen, "expected ')' ")
+		}
 	default:
 		p.diag("GOTS2006", fmt.Sprintf("unexpected token %q", t.Text))
 		return nil
